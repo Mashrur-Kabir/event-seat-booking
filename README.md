@@ -156,7 +156,8 @@ time to read and understand whatever you end up submitting.
 
 ## What to send us
 
-**1. Your repo** with both tests passing. A GitHub link is fine.
+**1. Your repo** with both tests passing. A GitHub link is fine. Make sure it
+is public.
 
 **2. A README** that answers these five questions. Short answers are fine, a
 paragraph each.
@@ -171,17 +172,6 @@ paragraph each.
   happens.
 - Where did you use AI, and name one thing it gave you that you changed, and
   why.
-
-**3. A short screen recording, 3 to 5 minutes.** Loom, or any screen recorder.
-In it:
-
-- Run both tests and show them passing.
-- Walk us through your booking endpoint and say what each part is doing.
-- Point at one line you are not fully sure about, and tell us what you are
-  unsure of.
-
-That last one is not a trick. Everyone has a line like that. Telling us is a
-good sign, not a bad one.
 
 ---
 
