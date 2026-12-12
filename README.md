@@ -1,168 +1,61 @@
-# Take-home task: Event seat booking
+# Event seat booking
 
-Hi, thanks for applying to Cookspace Technologies. Here is a small project we
-would like you to build.
+## How do I run it?
 
-Everything you need is in this repo. Read the whole file before you start, it
-is short.
+Needs Docker Desktop and Node 20+.
+npm install, then npm run setup (starts Postgres and Redis, creates tables),
+then npm run dev (API on :3030 plus the background worker).
+Tests, in a second terminal: npm run test:seats and npm run test:speed.
 
----
+POST /events/:id/book body { "name", "email" } -> 201 { id, status: "pending" }
+400 bad input, 404 no such event, 409 full or already booked
+GET /bookings/:id -> { id, eventId, name, status, ticketCode, createdAt }, or 404
 
-## The situation
+Schema change: bookings now has UNIQUE (event_id, email) and a CHECK on status.
 
-We have an event page where people can book a seat. The event has a limited
-number of seats. When someone books successfully, the system generates a
-confirmation ticket for them.
+## How do I stop more people booking than there are seats?
 
-The ticket generator is slow. It takes about 3 seconds to run. You cannot
-change it.
+The booking runs in one database transaction that starts with
+SELECT ... FROM events WHERE id = $1 FOR UPDATE. That locks the event's row, so
+bookings for the same event happen one at a time: check duplicate, count seats,
+insert. Different events do not block each other.
+Without the lock, two requests could both read "4 booked", both pass the
+check, and both insert, giving 6 people for 5 seats (a check-then-act race).
+The UNIQUE (event_id, email) constraint is the same kind of guard for
+duplicate emails. Emails are trimmed and lower-cased first.
 
----
+## Why can the ticket generator not run inside the booking endpoint?
 
-## Setup
+generateTicket is a synchronous CPU loop of about 3 s. Node runs JavaScript on
+one thread, so while it runs the event loop is blocked: no other request,
+including /health, can be answered, and the person waiting would see a 3 s
+response. 20 bookings would take about 60 s one after another. So the endpoint
+only saves the booking and adds a job to the queue. A separate worker process
+runs the slow function, so the API process is never blocked.
 
-You need Docker and Node 20 or newer.
+## If ticket generation fails or the server restarts halfway, what happens?
 
-```bash
-npm install
-npm run setup     # starts Postgres and Redis, creates the tables, adds one event
-npm run dev       # starts the app
-```
+- Generation throws: BullMQ retries up to 3 times with backoff. After that the
+  booking stays "pending" forever. Nothing re-queues it.
+- Worker restarts mid-job: the lock expires and BullMQ usually re-runs the job.
+  The handler is safe to repeat (it skips confirmed bookings and updates only
+  rows still pending). If it stalls more than once, the job is failed.
+- API crashes, or Redis is down, after the booking is saved but before the job
+  is queued: the booking stays "pending" with no job. This gap is not fixed.
+  Fix would be a transactional outbox or a sweeper that re-queues old pending
+  bookings.
+- Also: GET /bookings/:id has no authentication and ids are sequential, so
+  anyone could read another booking's ticket code. Real fix: auth or an
+  unguessable booking reference. Email is not returned.
 
-`npm run dev` starts two things at once: the API, and a background worker.
-You will see their output side by side, the API in cyan and the worker in
-magenta. Leave it running in its own terminal.
+## Where did I use AI?
 
-Check it is alive:
+-I used it to solve the race condition first. I fixed the `schema.sql` and added UNIQUE (event_id, email). The database itself now refuses a second booking with the same email for the same event.
 
-```bash
-curl http://localhost:3030/health
-```
+-Then I used it for `src/events/events.controller.ts` (the booking endpoint). Inside a transaction, I locked the event with SELECT ... FOR UPDATE. So other people booking this event must wait their turn. This solves Problem A. If all is fine, it saves the booking as pending.
 
-The database starts with one event: **5 seats**, id **1**.
+-Then I used it for `src/worker.ts` and fill in the TODO. It now Looks up the booking, skips it if it is already confirmed, and Saves the ticket code and changes the status to confirmed. This solves Problem B.
 
-To wipe the database and start fresh at any time: `npm run db:reset`
+-Claude gave me fixes on other files like `src/bookings/bookings.controller.ts` (the check-status endpoint) where it looks up a booking by id and returns it, or a 404 if it doesn't exist. And in `src/tickets/tickets.queue.ts` (small change) where it let add() accept an optional third argument. I use it to give each job a fixed name like ticket-7, so one booking can never create two ticket jobs.
 
-If setup does not work for you, email us. Do not spend an hour on it.
-
----
-
-## What to build
-
-Two endpoints. Both are already routed and have a comment where your code
-goes.
-
-**1. Book a seat** - `src/events/events.controller.ts`
-
-```
-POST /events/:id/book
-Body: { "name": "Rafi Ahmed", "email": "rafi@example.com" }
-```
-
-**2. Check a booking** - `src/bookings/bookings.controller.ts`
-
-```
-GET /bookings/:id
-```
-
-Returns the booking with its status and ticket code once the ticket is ready.
-
----
-
-## The rules
-
-1. **Never book more people than there are seats.** The event has 5 seats, so
-   exactly 5 people get in, no matter how many people try at the same time.
-
-2. **The same email cannot book the same event twice.**
-
-3. **The person booking gets a response right away.** The ticket still has to
-   be generated for every successful booking.
-
-4. **The rest of the app keeps working while tickets are being generated.**
-   There is a `GET /health` endpoint in the repo. It must keep responding
-   quickly the whole time.
-
----
-
-## The slow file
-
-```
-src/tickets/ticket.generator.ts
-```
-
-**Do not change this file.** It is slow on purpose. Imagine it is generating a
-real PDF ticket and uploading it somewhere. Your job is to work around it, not
-to speed it up.
-
-We check this file against the original before reviewing anything else.
-
----
-
-## What you have to work with
-
-| | |
-|---|---|
-| `src/db/db.service.ts` | The database. Has `query()` and `transaction()`. |
-| `src/tickets/tickets.queue.ts` | A queue, already connected to Redis. |
-| `src/worker.ts` | A background worker, already running. Has a working example job in it. |
-| `db/schema.sql` | The tables. Change it if you want, then run `npm run db:reset`. |
-
-Both the queue and the worker are set up and working already. You do not have
-to configure anything. Read `src/worker.ts` to see how a job gets from one to
-the other.
-
----
-
-## Two tests to check your work
-
-Both are already in the repo. Run them yourself. **Both need to pass.**
-
-Keep `npm run dev` running in one terminal, then in a second terminal:
-
-```bash
-npm run test:seats
-```
-Sends 20 booking requests at the same moment to the event with 5 seats.
-It passes if exactly 5 people got in.
-
-```bash
-npm run test:speed
-```
-Sends the same 20 requests while checking `/health` repeatedly.
-It passes if everything stays fast.
-
-Each test resets the database first, so you can run them as many times as you
-like, in any order.
-
-Read these two files. It is worth knowing what is being done to your code.
-
-
----
-
-## What to send us
-
-**1. Your repo** with both tests passing. A GitHub link is fine. Make sure it
-is public.
-
-**2. A README** that answers these five questions. Short answers are fine, a
-paragraph each.
-
-- How do I run your project?
-- How do you stop more people booking than there are seats? Name what you
-  used, and tell us what would go wrong if you removed it.
-- Why can the ticket generator not run inside the booking endpoint? What
-  exactly is it holding up?
-- If the ticket generation fails or the server restarts halfway through, what
-  does your code do right now? You do not have to fix this. Just tell us what
-  happens.
-- Where did you use AI, and name one thing it gave you that you changed, and
-  why.
-
----
-
-
----
-
-# GOOD LUCK
-
+-I used claude to create a new small helper, `src/common/parse-id.ts`. This is the one thing I added outside of the requirement. It checks that the id in the URL is a normal number. If someone sends /bookings/abc, they get a clean 400 error instead of a crash.
