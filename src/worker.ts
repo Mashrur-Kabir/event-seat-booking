@@ -1,10 +1,10 @@
-import 'reflect-metadata';
-import { NestFactory } from '@nestjs/core';
-import { Worker } from 'bullmq';
-import { AppModule } from './app.module';
-import { DbService } from './db/db.service';
-import { generateTicket } from './tickets/ticket.generator';
-import { redisConnection, TICKETS_QUEUE } from './tickets/queue.config';
+import "reflect-metadata";
+import { NestFactory } from "@nestjs/core";
+import { Worker } from "bullmq";
+import { AppModule } from "./app.module";
+import { DbService } from "./db/db.service";
+import { generateTicket } from "./tickets/ticket.generator";
+import { redisConnection, TICKETS_QUEUE } from "./tickets/queue.config";
 
 /**
  * The worker. This runs as its own process, separate from the API.
@@ -18,7 +18,7 @@ import { redisConnection, TICKETS_QUEUE } from './tickets/queue.config';
 async function bootstrap() {
   // Gives the worker the same DbService the API uses.
   const app = await NestFactory.createApplicationContext(AppModule, {
-    logger: ['error', 'warn'],
+    logger: ["error", "warn"],
   });
   const db = app.get(DbService);
 
@@ -29,20 +29,44 @@ async function bootstrap() {
 
       // ---- Example, so you can see how this works -------------------------
       // Added from anywhere with: await this.tickets.add('example', { hello: 'world' })
-      if (job.name === 'example') {
-        const rows = await db.query('SELECT COUNT(*)::int AS count FROM events');
+      if (job.name === "example") {
+        const rows = await db.query(
+          "SELECT COUNT(*)::int AS count FROM events",
+        );
         console.log(`[worker] example job ran. events in db: ${rows[0].count}`);
         return;
       }
       // ---------------------------------------------------------------------
 
-      // TODO: handle your ticket job here.
-      //
-      // It needs to call generateTicket(bookingId, name), which returns the
-      // ticket code, and then save that code against the booking and move it
-      // to 'confirmed'.
-      //
-      // generateTicket is already imported above.
+      if (job.name === "generate-ticket") {
+        const { bookingId } = job.data as { bookingId: number };
+
+        const rows = await db.query(
+          "SELECT id, name, status FROM bookings WHERE id = $1",
+          [bookingId],
+        );
+        const booking = rows[0];
+        if (!booking) {
+          // Nothing to do (for example the event was deleted). Retrying
+          // would never help, so finish the job instead of failing it.
+          console.warn(`[worker] booking ${bookingId} not found, skipping`);
+          return;
+        }
+        // The job may run twice (retry, or restart mid-job). If the ticket
+        // is already done there is nothing left to do.
+        if (booking.status === "confirmed") return;
+
+        const ticketCode = generateTicket(booking.id, booking.name);
+
+        // "AND status = 'pending'" keeps this safe if two runs overlap.
+        await db.query(
+          `UPDATE bookings
+              SET status = 'confirmed', ticket_code = $1
+            WHERE id = $2 AND status = 'pending'`,
+          [ticketCode, booking.id],
+        );
+        return;
+      }
 
       throw new Error(`[worker] no handler for job "${job.name}"`);
     },
@@ -52,25 +76,25 @@ async function bootstrap() {
     },
   );
 
-  worker.on('completed', (job) => {
+  worker.on("completed", (job) => {
     console.log(`[worker] finished job ${job.id} ("${job.name}")`);
   });
 
-  worker.on('failed', (job, error) => {
+  worker.on("failed", (job, error) => {
     console.error(`[worker] job ${job?.id} failed: ${error.message}`);
   });
 
   console.log(`[worker] waiting for jobs on the "${TICKETS_QUEUE}" queue`);
 
   const shutdown = async () => {
-    console.log('[worker] shutting down');
+    console.log("[worker] shutting down");
     await worker.close();
     await app.close();
     process.exit(0);
   };
 
-  process.on('SIGINT', shutdown);
-  process.on('SIGTERM', shutdown);
+  process.on("SIGINT", shutdown);
+  process.on("SIGTERM", shutdown);
 }
 
 bootstrap();

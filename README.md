@@ -137,20 +137,6 @@ like, in any order.
 
 Read these two files. It is worth knowing what is being done to your code.
 
----
-
-## About using AI
-
-Please use it. We use AI every day and we are not testing whether you can code
-without it.
-
-What we are testing is whether you understand what you built.
-
-**We will get on a 20 minute call and ask you to explain your code, and to
-change something in it while we watch your screen.** Please keep that in mind
-while you work. It is very possible to get both tests passing without
-understanding why they pass, and that will not get you the role. Give yourself
-time to read and understand whatever you end up submitting.
 
 ---
 
@@ -175,17 +161,8 @@ paragraph each.
 
 ---
 
-## Deadline
-
-Send everything to **admins@cookspace.co** by **[DAY, TIME]**.
-
-Take as much or as little of that time as you need.
 
 ---
 
-## Stuck?
+# GOOD LUCK
 
-Email us. Asking a question is not a mark against you. Telling us at the
-deadline that you could not get it running is.
-
-Good luck.

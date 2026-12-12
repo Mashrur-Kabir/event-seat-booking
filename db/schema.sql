@@ -20,9 +20,13 @@ CREATE TABLE bookings (
   email       TEXT        NOT NULL,
   -- 'pending'   = booked, ticket not generated yet
   -- 'confirmed' = booked, ticket is ready
-  status      TEXT        NOT NULL DEFAULT 'pending',
+  status      TEXT        NOT NULL DEFAULT 'pending'
+              CHECK (status IN ('pending', 'confirmed')),
   ticket_code TEXT,
-  created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  -- The same email cannot book the same event twice. Emails are stored
+  -- trimmed and lower-case by the API, so "A@x.com" and "a@x.com" clash.
+  CONSTRAINT bookings_event_email_unique UNIQUE (event_id, email)
 );
 
 CREATE INDEX bookings_event_id_idx ON bookings (event_id);
