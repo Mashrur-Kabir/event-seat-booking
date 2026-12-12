@@ -50,6 +50,8 @@ runs the slow function, so the API process is never blocked.
 
 ## Where did I use AI?
 
+I used Claude for ai. The standard website, not Claude Code.
+
 -I used it to solve the race condition first. I fixed the `schema.sql` and added UNIQUE (event_id, email). The database itself now refuses a second booking with the same email for the same event.
 
 -Then I used it for `src/events/events.controller.ts` (the booking endpoint). Inside a transaction, I locked the event with SELECT ... FOR UPDATE. So other people booking this event must wait their turn. This solves Problem A. If all is fine, it saves the booking as pending.
